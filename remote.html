@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CUA For Robot</title>
+<link rel="stylesheet" href="/remote.css">
+<script defer src="/remote.js"></script>
+<header><div class="wrap bar">
+<svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#66e6c1"/><path d="M10 10V30M30 10V30M10 20H30" stroke="#101c1d" stroke-width="5"/><circle cx="20" cy="12" r="2.6" fill="#101c1d"/></svg>
+<h1>CUA For Robot</h1><b id="mode">连接中</b>
+<span id="robot"></span>
+<div class="actions"><button id="stop" aria-label="停止全部">■　停止全部</button></div>
+</div></header>
+<main class="wrap">
+<div class="line"><h2>鱼眼相机 <small>CAMERAS</small></h2><span id="feed"></span></div>
+<section id="cameras"></section>
+<div class="line"><h2>连续控制 <small>CONTROLS</small></h2><span>10 Hz 连点 · 300 ms 无输入请求停止 · 夹爪单次执行</span></div>
+<section id="controls"></section>
+<footer><strong>动作反馈</strong><output id="result" aria-live="polite">等待操作</output><code id="rid"></code></footer>
+<div id="notice" role="status"></div>
+</main>
+<dialog><button id="close" aria-label="关闭大图">关闭大图 ×</button><div id="zoom"></div></dialog>
+</html>
