@@ -31,7 +31,7 @@ function enlarge(){
 }
 for(const [part,label] of Object.entries(names)){
   const arm = part.endsWith("_arm");
-  const step = arm ? "5 mm" : part==="lift" ? "40 mm/s" : part==="head" ? "0.2 rad/s" : "80 mm/s";
+  const step = arm ? "MoveP · 5 mm" : part==="lift" ? "40 mm/s" : part==="head" ? "0.2 rad/s" : "80 mm/s";
   const card = document.createElement("article");
   card.innerHTML = '<h3><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"><path d="'+icons[arm?"arm":part]+'"/></svg>'+label+'<span>'+step+'</span></h3>'+
     '<div class="pad"></div><div class="read" id="read-'+part+'"></div>';

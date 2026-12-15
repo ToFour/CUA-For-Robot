@@ -79,7 +79,7 @@ class H1:
                 f"/{side}_pose",
                 lambda m, k=key: self.pose(k, m),
             )
-            pub(key, String, f"/{key}/movel")
+            pub(key, String, f"/{key}/movep")
             pub(key + "_stop", Empty, f"/{key}/stop")
         for key in VELOCITY:
             pub(key, Twist, "/cmd_vel" if key == "base" else f"/{key}/cmd_vel")
