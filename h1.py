@@ -32,9 +32,18 @@ VELOCITY = {
 class H1:
     demo = False
 
-    def __init__(self, enabled, frames):
+    def __init__(self, enabled, frames, model=None):
         self.enabled = enabled
         self.frames = dict(zip(("left_arm", "right_arm"), frames or []))
+        self.arms = {}
+        if model:
+            from kinematics import Arm
+            from pathlib import Path
+
+            config = json.loads(Path(model).read_text())
+            for key in ("left_arm", "right_arm"):
+                self.arms[key] = Arm(config["urdf"], config[key])
+                self.frames[key] = self.arms[key].frame
         self.feedback = {}
         self.images = {}
         self.outputs = {}
@@ -91,6 +100,10 @@ class H1:
 
     def head(self, msg):
         values = dict(zip(msg.name, msg.position))
+        for key, arm in self.arms.items():
+            pose = arm.pose(values)
+            if pose:
+                self.feedback[key] = (time.monotonic(), pose)
         if "head_yaw" in values and "head_pitch" in values:
             self.feedback["head"] = (
                 time.monotonic(),
@@ -102,6 +115,8 @@ class H1:
             self.feedback["lift"] = (time.monotonic(), dict(height_m=msg.position[0]))
 
     def pose(self, key, msg):
+        if key in self.arms:
+            return
         p = msg.pose.pose
         values = [getattr(p.position, a) for a in "xyz"]
         quat = [getattr(p.orientation, a) for a in "xyzw"]

@@ -199,13 +199,14 @@ if __name__ == "__main__":
         metavar=("LEFT", "RIGHT"),
         help="Verified model-root pose frame IDs",
     )
+    parser.add_argument("--model", help="Local verified arm calibration JSON")
     args = parser.parse_args()
     if args.live and not args.ros:
         parser.error("--live requires --ros")
     if args.ros:
         from h1 import H1
 
-        robot = H1(args.live, args.arm_frame)
+        robot = H1(args.live, args.arm_frame, args.model)
     else:
         robot = Demo()
     try:

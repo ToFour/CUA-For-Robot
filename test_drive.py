@@ -32,3 +32,30 @@ class TestDrive(unittest.TestCase):
         robot.enabled = False
         with self.assertRaises(ValueError):
             Drive(robot).input("a", "head", "up", 0)
+
+
+class TestKinematics(unittest.TestCase):
+    def test_mount_and_tool(self):
+        import tempfile, hashlib, math
+        from pathlib import Path
+        from kinematics import Arm
+
+        data = b'<robot><joint type="revolute" name="j"><parent link="base"/><child link="tip"/><axis xyz="0 0 1"/></joint></robot>'
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "test.urdf"
+            p.write_bytes(data)
+            arm = Arm(
+                p,
+                dict(
+                    sha256=hashlib.sha256(data).hexdigest(),
+                    root="base",
+                    tip="tip",
+                    frame="test",
+                    base=dict(translation=[1, 0, 0], xyzw=[0, 0, 0, 1]),
+                    tool=dict(translation=[1, 0, 0], xyzw=[0, 0, 0, 1]),
+                ),
+            )
+            self.assertIsNone(arm.pose({}))
+            result = arm.pose({"j": math.pi / 2})
+            for a, b in zip(result["position_m"], [-1, 1, 0]):
+                self.assertAlmostEqual(a, b)

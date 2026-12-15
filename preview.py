@@ -17,7 +17,7 @@ def encode(view, zoom):
     for key, src in view["images"].items():
         try:
             with Image.open(io.BytesIO(src["jpeg"])) as frame:
-                size = (800, 600) if zoom == key else (400, 300)
+                size = (800, 600) if zoom == key else (320, 240)
                 frame.draft("RGB", size)
                 frame.thumbnail(size)
                 out = io.BytesIO()
@@ -46,7 +46,7 @@ async def preview(socket, read):
             packet = await asyncio.to_thread(encode, dict(view, seq=sent), zoom)
             await socket.send_bytes(packet)
             while True:
-                remaining = start + 0.08 - loop.time()
+                remaining = start + 0.065 - loop.time()
                 full = sent - acknowledged >= 2
                 if not full and remaining <= 0:
                     break
