@@ -1,0 +1,146 @@
+"use strict";
+const $=id=>document.getElementById(id);
+const names={left_wrist:"左腕",head:"头部",right_wrist:"右腕"};
+const sides={left:"左臂",right:"右臂"};
+const labels=["X","Y","Z","Qx","Qy","Qz","Qw"];
+const fmt=values=>values.map(x=>x.toFixed(4)).join("  ");
+let view, pick=0, active=localStorage.getItem("target"), timer, revision=0;
+async function api(name,body={}){
+  const response=await fetch("/"+name,{method:"POST",headers:{"X-CUA":"1","Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data=await response.json();
+  if(!response.ok) throw Object.assign(Error(data.message),{rejected:response.status===400});
+  return data;
+}
+for(const [key,label] of Object.entries(names)){
+  const fig=document.createElement("figure");
+  fig.innerHTML='<figcaption>'+label+'<span id="stamp-'+key+'"></span><button class="zoomBtn" aria-label="放大'+label+'">放大</button></figcaption><div class="shot" id="'+key+'">采集中</div>';
+  fig.querySelector("button").onclick=()=>{
+    if(!view?.images[key])return;
+    show(key,$("zoom")); document.querySelector("dialog").showModal();
+  };
+  $("cameras").append(fig);
+}
+$("close").onclick=()=>document.querySelector("dialog").close();
+function show(key,box){
+  const img=new Image();
+  img.alt=names[key]+"鱼眼 · 点击取坐标";
+  img.src=view.images[key].url;
+  img.onclick=e=>locate(key,img,e);
+  box.replaceChildren(img);
+}
+function clearPoint(){
+  pick++;
+  document.querySelectorAll(".pin").forEach(pin=>pin.remove());
+  for(const id of ["pixel","base","root"]) $(id).textContent="—";
+}
+async function locate(source,img,e){
+  const r=img.getBoundingClientRect();
+  const scale=Math.min(r.width/img.naturalWidth,r.height/img.naturalHeight);
+  const x=(e.clientX-r.left-r.width/2)/scale+img.naturalWidth/2;
+  const y=(e.clientY-r.top-r.height/2)/scale+img.naturalHeight/2;
+  if(!(x>=0&&x<img.naturalWidth&&y>=0&&y<img.naturalHeight))return;
+  const pixel=[Math.floor(x),Math.floor(y)];
+  clearPoint();
+  const serial=pick;
+  if(document.querySelector("dialog").open)document.querySelector("dialog").close();
+  const parent=$(source),thumb=parent.querySelector("img"),rect=thumb.getBoundingClientRect(),box=parent.getBoundingClientRect();
+  const k=Math.min(rect.width/img.naturalWidth,rect.height/img.naturalHeight);
+  const pin=document.createElement("span");
+  pin.className="pin";pin.textContent="⊕";
+  pin.style.left=rect.left-box.left+rect.width/2+(x-img.naturalWidth/2)*k+"px";
+  pin.style.top=rect.top-box.top+rect.height/2+(y-img.naturalHeight/2)*k+"px";
+  parent.append(pin);
+  $("pixel").textContent=names[source]+"  "+pixel.join(", ");
+  $("info").textContent="正在估计深度…";
+  try{
+    const p=await api("locate",{source,pixel,token:view.token});
+    if(serial!==pick)return;
+    $("base").textContent=fmt(p.base);$("root").textContent=fmt(p.left_root);
+    $("info").textContent=p.warnings.length?"深度边界 · 估计可能不可靠":"MoGe 估计 · 未写入目标";
+  }catch(err){if(serial===pick)$("info").textContent=err.message}
+}
+for(const [side,label] of Object.entries(sides)){
+  const article=document.createElement("article");
+  article.innerHTML='<h3>'+label+'<span>'+side+'_work_tcp</span></h3><div class="current" id="now-'+side+'"></div><div class="fields"></div><div class="line"><button class="fill">读取'+label+'快照姿态</button><button class="submit" disabled>执行'+label+'目标</button></div>';
+  for(const key of labels){
+    const field=document.createElement("label");
+    field.textContent=key;
+    const input=document.createElement("input");
+    input.setAttribute("aria-label",label+" "+key);
+    input.inputMode="decimal";input.id=side+key;field.append(input);
+    article.querySelector(".fields").append(field);
+  }
+  article.querySelector(".fill").onclick=()=>{
+    const pose=view?.tcp[side];if(!pose)return;
+    [...pose.position_m,...pose.orientation].forEach((x,i)=>$(side+labels[i]).value=x.toFixed(7));
+  };
+  article.querySelector(".submit").onclick=()=>submit(side);
+  $("arms").append(article);
+}
+function controls(){
+  document.querySelectorAll(".submit").forEach(b=>b.disabled=!view?.live||!!active);
+  $("stop").disabled=!active||!view?.live;
+  $("check").hidden=!active;
+  $("rid").textContent=active||"";
+}
+async function capture(){
+  $("capture").disabled=true;
+  clearPoint();$("info").textContent="采集中…";
+  try{
+    view=await api("capture");
+    $("resume").hidden=!view.paused;
+    if(view.active && !active){active=view.active;localStorage.setItem("target",active);query("status")}
+    $("mode").textContent=view.live?"实机控制":"只读";
+    $("stamp").textContent="关节快照 "+view.stamp;
+    for(const key in names){
+      const src=view.images[key];
+      $("stamp-"+key).textContent=src?src.stamp.slice(11,23):"无信号";
+      if(src)show(key,$(key));else $(key).textContent="缺少图像";
+    }
+    for(const side in sides){
+      const pose=view.tcp[side];
+      $("now-"+side).textContent=pose?"快照 XYZ  "+fmt(pose.position_m):"缺少工作 TCP 反馈";
+    }
+    $("info").textContent="点击图像取点 · 目标输入保持不变";
+  }catch(e){$("info").textContent="采集失败，未更新 · "+e.message}
+  $("capture").disabled=false;controls();
+}
+function report(data){
+  $("result").textContent=data.state+" · "+data.request_id.slice(0,8)+(data.error?" · "+data.error:"");
+  $("resume").hidden=!data.queue_paused;
+  if(["queued","dispatching","running"].includes(data.state))timer=setTimeout(()=>query("status"),400);
+  else {active=null;localStorage.removeItem("target")}
+  controls();
+}
+async function submit(side){
+  if(active)return;
+  const fields=labels.map(k=>$(side+k).value.trim());
+  const nums=fields.map(Number);
+  if(fields.includes("")||!nums.every(Number.isFinite)){ $("result").textContent="请先填写完整位置和姿态";return }
+  active=crypto.randomUUID();localStorage.setItem("target",active);
+  controls();$("result").textContent=sides[side]+" · 提交中";
+  const serial=++revision;
+  try{
+    const data=await api("submit",{id:active,side,xyz:nums.slice(0,3),q:nums.slice(3)});
+    if(serial===revision)report(data);
+  }catch(e){
+    if(serial!==revision)return;
+    if(e.rejected){active=null;localStorage.removeItem("target")}
+    $("result").textContent=e.message;controls();
+  }
+}
+async function query(action){
+  if(!active)return;
+  clearTimeout(timer);
+  const serial=++revision;
+  try{const data=await api(action,{id:active});if(serial===revision)report(data)}
+  catch(e){if(serial===revision)$("result").textContent=e.message}
+}
+$("check").onclick=()=>query("status");
+$("stop").onclick=()=>query("stop");
+$("resume").onclick=async()=>{
+  try{await api("resume");$("resume").hidden=true;$("result").textContent="已恢复共享队列"}
+  catch(e){$("result").textContent=e.message}
+};
+$("capture").onclick=capture;
+capture();if(active)query("status");

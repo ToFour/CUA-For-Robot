@@ -80,18 +80,25 @@ class Arm:
                 multiply(rotation((0, 1, 0), pitch), rotation((1, 0, 0), roll)),
             )
             kind = joint.get("type")
-            if kind not in ("fixed", "revolute", "continuous"):
+            if kind not in ("fixed", "revolute", "continuous", "prismatic"):
                 raise ValueError("Unsupported joint type")
             axis = None if kind == "fixed" else vector(joint.find("axis"), "xyz")
-            self.chain.append((joint.get("name"), (vector(origin, "xyz"), q), axis))
+            self.chain.append(
+                (joint.get("name"), (vector(origin, "xyz"), q), axis, kind)
+            )
 
     def pose(self, values):
         result = self.start
-        for name, mount, axis in reversed(self.chain):
+        for name, mount, axis, kind in reversed(self.chain):
             result = compose(result, mount)
             if axis:
                 if name not in values or not math.isfinite(values[name]):
                     return None
-                result = compose(result, ((0, 0, 0), rotation(axis, values[name])))
+                if kind == "prismatic":
+                    result = compose(
+                        result, ([v * values[name] for v in axis], (0, 0, 0, 1))
+                    )
+                else:
+                    result = compose(result, ((0, 0, 0), rotation(axis, values[name])))
         p, q = compose(result, self.tool)
-        return dict(frame_id=self.frame, position_m=list(p), orientation=list(q))
+        return {"frame_id": self.frame, "position_m": list(p), "orientation": list(q)}

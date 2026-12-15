@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CUA For Robot · TCP</title>
+<link rel="stylesheet" href="/remote.css">
+<link rel="stylesheet" href="/tcp.css">
+<script defer src="/tcp.js"></script>
+<header><div class="wrap bar">
+<h1>CUA For Robot</h1><b>TCP · base_link</b><span id="mode">连接中</span>
+<div class="actions"><button id="resume" hidden>恢复队列</button><button id="stop" disabled>停止当前动作</button></div>
+</div></header>
+<main class="wrap">
+<div class="line"><h2>鱼眼快照 <small>点击图像取点</small></h2><span id="stamp"></span><button id="capture">重新采集</button></div>
+<section id="cameras"></section>
+<article class="coords"><div>原图像素<output id="pixel">—</output></div><div>基座 XYZ · m（目标系）<output id="base">—</output></div><div>左臂根 XYZ · m（仅参考）<output id="root">—</output></div><span id="info" role="status">点选只读，不会移动手臂</span></article>
+<div class="line"><h2>工作 TCP 目标 <small>MoveP</small></h2><span>基座坐标 · 米 · 单位四元数 XYZW · 请勿同时使用连续遥控</span></div>
+<section id="arms"></section>
+<footer><strong>动作反馈</strong><output id="result" aria-live="polite">等待操作</output><code id="rid"></code><button id="check" hidden>查询原动作</button></footer>
+<p>快照不随动作更新。点云来自单目估计，外参未完成独立验证。停止当前动作会暂停共享执行队列。关闭页面不取消已提交目标。</p>
+</main>
+<dialog><button id="close">关闭大图 ×</button><div id="zoom"></div></dialog>
+</html>

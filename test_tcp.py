@@ -1,0 +1,80 @@
+import math
+import unittest
+import uuid
+from unittest.mock import AsyncMock
+
+try:
+    from tcp import Console, project, segment
+except ModuleNotFoundError as exc:
+    if exc.name != "mcp":
+        raise
+    raise unittest.SkipTest("use --extra agent") from exc
+
+CFG = {"robot_id": "example", "config_version": "v1", "links": {}}
+
+
+def target(side):
+    return {
+        "id": str(uuid.uuid4()),
+        "side": side,
+        "xyz": [0.2, 0.3, 0.4],
+        "q": [0, 0, 0, 1],
+    }
+
+
+class TestTCP(unittest.IsolatedAsyncioTestCase):
+    def test_same_work_frame(self):
+        for side in ("left", "right"):
+            body = target(side)
+            (cmd,) = segment(CFG, body)["commands"]
+            self.assertEqual(cmd["mode"], "cartesian_movep")
+            self.assertEqual(cmd["frame_id"], "base_link")
+            self.assertEqual(cmd["component"], side + "_arm")
+            self.assertEqual(cmd["tcp_id"], side + "_work_tcp")
+            self.assertEqual(cmd["position_m"], body["xyz"])
+            self.assertEqual(cmd["orientation_xyzw"], body["q"])
+        for q in [[0] * 4, [0, 0, 0, math.nan], [1, 1, 0, 0]]:
+            with self.assertRaises(ValueError):
+                segment(CFG, dict(target("left"), q=q))
+
+    def test_camera_to_base_and_left_root(self):
+        camera = {"position_m": [1, 2, 3], "orientation": [0, 1, 0, 0]}
+        root = {"position_m": [1, 1, 1], "orientation": [1, 0, 0, 0]}
+        result = project(camera, root, [0.25, 0, 1])
+        self.assertEqual(result, {"base": (0.75, 2, 2), "left_root": (-0.25, -1, -1)})
+
+    async def test_no_retry_and_stop(self):
+        console = Console(CFG, True)
+        body = target("right")
+        running = {
+            "state": "running",
+            "request_id": body["id"],
+            "action_id": "original",
+        }
+        console.execute = AsyncMock(
+            side_effect=[
+                running,
+                running,
+                {},
+                dict(running, state="cancelled", queue_paused=True),
+            ]
+        )
+        await console.motion("submit", body)
+        with self.assertRaises(ValueError):
+            await console.motion("submit", body)
+        result = await console.motion("stop", body)
+        self.assertTrue(result["queue_paused"])
+        calls = [c.args for c in console.execute.await_args_list]
+        self.assertEqual(
+            [c[0] for c in calls],
+            ["action_submit", "action_status", "action_stop", "action_status"],
+        )
+        self.assertEqual(calls[2][1], {"action_id": "original"})
+
+    async def test_read_only(self):
+        console = Console(CFG, False)
+        console.execute = AsyncMock()
+        for action in ["submit", "stop", "resume"]:
+            with self.assertRaises(ValueError):
+                await console.motion(action, target("left"))
+        console.execute.assert_not_awaited()

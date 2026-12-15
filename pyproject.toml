@@ -3,3 +3,6 @@ name = "cua-for-robot"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = ["pillow==12.3.0", "starlette==1.10.0", "uvicorn==0.55.0", "websockets==16.1.1"]
+
+[project.optional-dependencies]
+agent = ["mcp>=1.26,<2"]

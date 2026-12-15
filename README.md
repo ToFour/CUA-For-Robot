@@ -40,3 +40,23 @@ Browser teleoperation for computer-use agents and Onero H1. Three fisheye previe
 `uv run --locked python -m unittest` 检查方向切换、输入失效、只读模式、控制权及合成臂链。通过 `/control` 发送递增序号的 `{"action":"ping","seq":1}` 可测试不触发动作的往返延迟。视频流用独立 WebSocket 传输三张 JPEG，普通预览上限 320×240，放大查看上限 800×600。最多两批画面在途。指令过期后不自动重发。
 
 一次 10 秒只读测试中，三路相机开启，100 个 10 Hz 探测全部返回，往返中位数 14 ms、P95 63 ms、最大 93 ms。头部画面按不同源时间戳计约 15.1 fps，显示间隔 P95 为 97 ms。该结果只描述一次网络和页面测试，不能保证实时性或机械执行速率。
+
+## Agentloop 工作 TCP 控制台
+
+```sh
+uv run --locked --extra agent python -m unittest
+uv run --locked --extra agent tcp.py --config tcp.local.json --port 8092
+```
+
+本机浏览器打开 `http://127.0.0.1:8092/`。默认只读，现场授权后启动命令加 `--live`。此端口需同端口 SSH 转发。请只使用一个运动控制入口，勿同时用连续版、其他客户端或策略模型发动作。
+
+1. 重新采集三路鱼眼快照。画面冻结，角落显示各帧源时间。点击图像或先放大再点选。页面把显示位置还原到原图像素，用同一次观察的关节数据和相机标定换算 MoGe 的单目预测。观察的各个采样时间可能不同。换姿态或移动物体后重新采集。
+2. 点选只返回物体表面位置。基座 XYZ 使用 `base_link`，左臂根 XYZ 仅供参考。测距误差、遮挡、外参误差和目标朝向均影响抓取。表面点不能直接当作抓取位姿。
+3. 读取对应侧快照姿态，再编辑目标。目标是 `base_link` 下工作 TCP 的 XYZ（m）和单位四元数（x,y,z,w）。执行一次只提交该侧的 `cartesian_movep`，TCP 为 `left_work_tcp` 或 `right_work_tcp`。不要在目标上重复添加工具偏移。执行器使用实时机器人状态将目标转换到控制器坐标。
+4. 绝对目标不需要连点。用原请求 ID 查询 `action_status`，关闭浏览器不会取消已提交动作。手动停止调用 `action_stop(action_id)`，会暂停共享队列，恢复会继续执行其他待处理动作。状态未知时核对原请求和物理反馈，不重发。
+
+私有配置 `tcp.local.json` 的字段如下。不要发布真实配置、模型或快照。
+
+- `observer`、`geometry`、`executor` 为工作站各自的 HTTP MCP 地址。分别提供 `robot_observe`、`geometry_estimate` 与 `geometry_query`、`action_submit` 与查询/停止/恢复。
+- `robot_id`、`config_version` 取执行器身份。`joints` 指向输出 URDF 关节值的观察源。`urdf` 为本地模型路径，`sha256` 为模型摘要。可配置 `timeout_s` 和 `speed_scale`，默认 30 秒和 0.1。
+- `links` 是以 `head`、`left_wrist`、`right_wrist`、`left_root`、`left`、`right` 为键的对象。每项含父连杆名 `tip` 和位姿 `tool`（父连杆到目标帧的 translation 和 xyzw）。前三项使用相机光学外参，左臂根使用单位变换，最后两项使用执行器工作 TCP 定义。根连杆统一为 `base_link`。
