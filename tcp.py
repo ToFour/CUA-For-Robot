@@ -10,6 +10,7 @@ import math
 import uuid
 import zipfile
 from collections import OrderedDict
+from contextlib import suppress
 from pathlib import Path
 
 import uvicorn
@@ -411,7 +412,8 @@ def application(console, port):
             return
         except (OSError, TimeoutError, websockets.WebSocketException, ValueError):
             pass
-        await ws.close()
+        with suppress(WebSocketDisconnect):
+            await ws.close()
 
     app.router.add_websocket_route("/preview", stream)
     app.router.add_websocket_route("/aux", stream)
