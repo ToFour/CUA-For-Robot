@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 import rclpy
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage, JointState
 from std_msgs.msg import Empty, Int32, String
@@ -83,9 +84,9 @@ class H1:
         for key in VELOCITY:
             pub(key, Twist, "/cmd_vel" if key == "base" else f"/{key}/cmd_vel")
         pub("grip", Int32, "/joystick_info")
-        self.thread = threading.Thread(
-            target=rclpy.spin, args=(self.node,), daemon=True
-        )
+        self.executor = SingleThreadedExecutor()
+        self.executor.add_node(self.node)
+        self.thread = threading.Thread(target=self.executor.spin, daemon=True)
         self.thread.start()
 
     def camera(self, key, msg):
@@ -171,6 +172,8 @@ class H1:
             self.outputs[part + "_stop"].publish(Empty())
 
     def close(self):
+        self.executor.shutdown()
+        self.thread.join()
         self.node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

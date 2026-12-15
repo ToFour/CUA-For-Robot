@@ -164,7 +164,7 @@ function refresh(){
       img.src = URL.createObjectURL(blob);
       img.alt = cameras[key]+"鱼眼 "+src.captured_at;
       src.img = img;
-      decoded.push(img.decode().catch(()=>{delete view.images[key]}));
+      decoded.push(img.decode().catch(()=>{URL.revokeObjectURL(img.src); delete view.images[key]}));
     }
     socket.send(JSON.stringify({seq:view.seq,zoom:dialog.open?zoom:null}));
     await Promise.all(decoded);

@@ -18,3 +18,25 @@ Browser teleoperation for computer-use agents and Onero H1. Three fisheye previe
 - 预览使用压缩图像，刷新率与往返延迟受网络和设备影响。回执不表示物理停稳。
 
 接口依据 [传感器](https://onerobot-sdk.github.io/onerobot-H1/hardware/sensors.html) 和 [执行器](https://onerobot-sdk.github.io/onerobot-H1/hardware/actuators.html)。
+
+### 从关节状态计算 TCP
+
+不发布末端位姿的工作站可用 `--model arms.local.json`。它读取 `/h1/joint_states` 中按 URDF 命名的弧度关节角。工作站本地提供模型和两臂标定，模型和标定都不在仓库中。配置为 JSON 对象。
+
+| 字段 | 含义 |
+|---|---|
+| `urdf` | URDF 文件路径 |
+| `left_arm` 与 `right_arm` | 各一个对象，分别包含下列字段 |
+| `sha256` | URDF 文件的 SHA-256 |
+| `root`, `tip` | URDF 臂根与法兰连杆名 |
+| `frame` | 页面显示的该侧控制器坐标系名 |
+| `base` | 控制器臂根在 URDF 臂根中的位姿 |
+| `tool` | 控制器 TCP 在法兰中的位姿 |
+
+两个位姿均使用 `translation`（三元素米制数组）和 `xyzw`（四元素单位四元数）。控制 TCP 位姿由 base 的逆变换、臂链正运动学和 tool 依次相乘得到。模型启用时不混用直接位姿反馈。
+
+### 响应测试
+
+`uv run --locked python -m unittest` 检查方向切换、输入失效、只读模式、控制权及合成臂链。通过 `/control` 发送递增序号的 `{"action":"ping","seq":1}` 可测试不触发动作的往返延迟。视频流用独立 WebSocket 传输三张 JPEG，普通预览上限 320×240，放大查看上限 800×600。最多两批画面在途。指令过期后不自动重发。
+
+一次 10 秒只读测试中，三路相机开启，100 个 10 Hz 探测全部返回，往返中位数 14 ms、P95 63 ms、最大 93 ms。头部画面按不同源时间戳计约 15.1 fps，显示间隔 P95 为 97 ms。该结果只描述一次网络和页面测试，不能保证实时性或机械执行速率。
