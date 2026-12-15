@@ -63,7 +63,7 @@ async function locate(source,img,e){
 }
 for(const [side,label] of Object.entries(sides)){
   const article=document.createElement("article");
-  article.innerHTML='<h3>'+label+'<span>'+side+'_work_tcp</span></h3><div class="current" id="now-'+side+'"></div><div class="fields"></div><div class="line"><button class="fill">读取'+label+'快照姿态</button><button class="submit" disabled>执行'+label+'目标</button></div>';
+  article.innerHTML='<h3>'+label+'<span>'+side+'_work_tcp</span></h3><div class="current" id="now-'+side+'"></div><div class="fields target-panel"></div><div class="line target-panel"><button class="fill">读取'+label+'快照姿态</button><button class="submit" disabled>执行'+label+'目标</button></div>';
   for(const key of labels){
     const field=document.createElement("label");
     field.textContent=key;
@@ -77,14 +77,35 @@ for(const [side,label] of Object.entries(sides)){
     [...pose.position_m,...pose.orientation].forEach((x,i)=>$(side+labels[i]).value=x.toFixed(7));
   };
   article.querySelector(".submit").onclick=()=>submit(side);
+  const jog = document.createElement("div");
+  jog.className = "jog-panel";
+  jog.hidden = true;
+  for(const axis of ["X","Y","Z"]){
+    for(const direction of [-1,1]){
+      const button = document.createElement("button");
+      button.textContent = axis + (direction < 0 ? " −" : " +");
+      button.setAttribute("aria-label", label + " TCP " + button.textContent);
+      button.disabled = true;
+      button.onclick = () => sendTarget("jog", side, {axis,step_mm:direction * Number($("stepMm").value)});
+      jog.append(button);
+    }
+  }
+  article.append(jog);
   $("arms").append(article);
 }
 function controls(){
-  document.querySelectorAll(".submit").forEach(b=>b.disabled=!view?.live||!!active);
+  document.querySelectorAll(".submit,.jog-panel button").forEach(b=>b.disabled=!view?.live||!!active);
   $("stop").disabled=!active||!view?.live;
   $("check").hidden=!active;
   $("rid").textContent=active||"";
 }
+$("armMode").onchange=()=>{
+  const jog=$("armMode").value==="jog";
+  $("stepRow").hidden=!jog;
+  $("targetUnits").hidden=jog;
+  document.querySelectorAll(".target-panel").forEach(panel=>panel.hidden=jog);
+  document.querySelectorAll(".jog-panel").forEach(panel=>panel.hidden=!jog);
+};
 async function capture(){
   $("capture").disabled=true;
   clearPoint();$("info").textContent="采集中…";
@@ -122,11 +143,15 @@ async function submit(side){
   const fields=labels.map(k=>$(side+k).value.trim());
   const nums=fields.map(Number);
   if(fields.includes("")||!nums.every(Number.isFinite)){ $("result").textContent="请先填写完整位置和姿态";return }
+  await sendTarget("submit",side,{xyz:nums.slice(0,3),q:nums.slice(3)});
+}
+async function sendTarget(action,side,values){
+  if(active||!view?.live)return;
   active=crypto.randomUUID();localStorage.setItem("target",active);
   controls();$("result").textContent=sides[side]+" · 提交中";
   const serial=++revision;
   try{
-    const data=await api("submit",{id:active,side,xyz:nums.slice(0,3),q:nums.slice(3)});
+    const data=await api(action,{id:active,side,...values});
     if(serial===revision)report(data);
   }catch(e){
     if(serial!==revision)return;

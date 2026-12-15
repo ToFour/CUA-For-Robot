@@ -11,17 +11,26 @@
 <div class="actions"><button id="resume" hidden>恢复队列</button><button id="release" disabled>停止连续控制</button><button id="stop" disabled>停止 TCP</button></div>
 </div></header>
 <main class="wrap">
+<div class="workbench">
+<div class="vision">
 <div class="line"><h2>实时画面 <small>点击放大</small></h2><span id="feed">正在连接…</span></div>
 <section id="streams" aria-label="三路实时画面"></section>
-<div class="line"><h2>连续控制 <small>10 Hz 连点 · 300 ms 断流停止 · 夹爪单次执行</small></h2><output id="auxState" role="status">连接中</output></div>
-<section id="controls" aria-label="头部、底盘、升降和夹爪"></section>
 <div class="line"><h2>鱼眼快照 <small>点击图像取点</small></h2><span id="stamp"></span><button id="save" disabled>下载快照 ZIP</button><button id="capture">重新采集</button></div>
 <section id="cameras"></section>
 <article class="coords"><div>原图像素<output id="pixel">—</output></div><div>基座 XYZ · m（目标系）<output id="base">—</output></div><div>左臂根 XYZ · m（仅参考）<output id="root">—</output></div><span id="info" role="status">点选只读，不会移动手臂</span></article>
-<div class="line"><h2>工作 TCP 目标 <small>MoveP</small></h2><span>基座坐标 · 米 · 单位四元数 XYZW · 请勿同时操作其他遥控页面</span></div>
+</div>
+<div class="motion">
+<div class="line"><h2>双臂 TCP <small>base_link · MoveP</small></h2>
+<label class="arm-mode">控制模式 <select id="armMode"><option value="target">目标 TCP</option><option value="jog">增量 TCP</option></select></label></div>
+<p id="targetUnits">XYZ（米） · 单位四元数 XYZW</p>
+<div class="line" id="stepRow" hidden><label>单步 <select id="stepMm"><option value="1">1 mm</option><option value="5" selected>5 mm</option><option value="10">10 mm</option><option value="20">20 mm</option></select></label><span>基座 XYZ · 保持当前朝向</span></div>
 <section id="arms"></section>
+<div class="line"><h2>连续控制 <small>10 Hz 连点 · 300 ms 断流停止 · 夹爪单次执行</small></h2><output id="auxState" role="status">连接中</output></div>
+<section id="controls" aria-label="头部、底盘、升降和夹爪"></section>
 <footer><strong>动作反馈</strong><output id="result" aria-live="polite">等待操作</output><code id="rid"></code><button id="check" hidden>查询原动作</button></footer>
-<p>移动后请重新采集快照。点云来自单目估计，外参未完成独立验证。停止 TCP会暂停共享执行队列。关闭页面不取消已提交目标。</p>
+</div>
+</div>
+<p>移动后请重新采集快照。点云来自单目估计，外参未完成独立验证。停止 TCP 会暂停共享执行队列。关闭页面不取消已提交目标。</p>
 </main>
 <dialog><button id="close">关闭大图 ×</button><div id="zoom"></div></dialog>
 </html>

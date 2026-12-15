@@ -105,12 +105,12 @@ class Console:
             for key, item in cfg["links"].items()
         }
 
-    async def capture(self):
-        data, imgs = await tool(
+    async def observe(self, cameras=()):
+        data, images = await tool(
             self.cfg["observer"],
             "robot_observe",
             {
-                "sources": [*CAMERAS, self.cfg["joints"]],
+                "sources": [*cameras, self.cfg["joints"]],
                 "depth_sources": [],
                 "detail": "full",
             },
@@ -120,7 +120,25 @@ class Console:
             raise ValueError("观察源身份不符")
         sample = obs["states"].get(self.cfg["joints"])
         if not sample:
-            raise ValueError("当前帧缺少关节数据，请重新采集")
+            raise ValueError("缺少关节数据")
+        return obs, images, sample
+
+    async def jog_target(self, body):
+        side, axis, step = body["side"], body["axis"], body["step_mm"]
+        if side not in SIDES or axis not in ("X", "Y", "Z"):
+            raise ValueError("增量轴或手臂无效")
+        if type(step) is not int or abs(step) not in (1, 5, 10, 20):
+            raise ValueError("增量步长无效")
+        _, _, sample = await self.observe()
+        pose = self.links[side].pose(sample["data"]["joint_positions"])
+        if not pose:
+            raise ValueError("缺少当前工作 TCP 位姿")
+        xyz = list(pose["position_m"])
+        xyz["XYZ".index(axis)] += step / 1000
+        return dict(body, xyz=xyz, q=list(pose["orientation"]))
+
+    async def capture(self):
+        obs, imgs, sample = await self.observe(CAMERAS)
         poses = {
             key: link.pose(sample["data"]["joint_positions"])
             for key, link in self.links.items()
@@ -212,13 +230,15 @@ class Console:
         if not self.live:
             raise ValueError("只读模式")
         async with self.lock:
-            if action == "submit":
-                command = segment(self.cfg, body)
-                rid = command["request_id"]
+            if action in ("submit", "jog"):
+                rid = str(uuid.UUID(body["id"]))
                 if rid in self.requests:
                     raise ValueError("请求已提交，请查询原动作")
                 if any(not done for done in self.requests.values()):
                     raise ValueError("上一个目标尚未结算，请先查询原动作")
+                if action == "jog":
+                    body = await self.jog_target(body)
+                command = segment(self.cfg, body)
                 self.requests[rid] = False
                 try:
                     result = await self.execute("action_submit", {"segment": command})
@@ -419,7 +439,16 @@ def application(console, port):
     app.router.add_websocket_route("/aux", stream)
     for name in ("", "tcp.js", "tcp.css", "remote.css"):
         app.router.add_route("/" + name, handle, methods=["GET"])
-    for name in ("capture", "archive", "locate", "submit", "status", "stop", "resume"):
+    for name in (
+        "capture",
+        "archive",
+        "locate",
+        "submit",
+        "jog",
+        "status",
+        "stop",
+        "resume",
+    ):
         app.router.add_route("/" + name, handle, methods=["POST"])
     return app
 

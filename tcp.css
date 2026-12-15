@@ -40,3 +40,33 @@ header{position:sticky;top:0;z-index:3}
 #release{padding:0 12px;color:#ffcdbe;border-color:#a95a49}
 @media(max-width:950px){#controls{grid-template-columns:repeat(3,1fr)}#controls article:first-child,#controls article:last-child{order:1}#controls article:first-child{grid-column:span 2}#controls article:first-child .wide{grid-column:auto}}
 @media(max-width:680px){#controls{grid-template-columns:repeat(2,1fr)}#controls article:first-child{grid-column:auto}#controls article:first-child .wide{grid-column:1/-1}#controls article:nth-child(4){grid-column:span 2}#controls article:nth-child(4) .wide{grid-column:auto}.bar{gap:5px}.actions{flex-wrap:wrap}.line{flex-wrap:wrap}}
+
+[hidden]{display:none!important}
+.workbench{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:16px}
+.workbench>div{min-width:0}
+.workbench section{gap:6px}
+.workbench article{padding:8px}
+.workbench .line{gap:7px;margin:8px 0 5px}
+.workbench button{min-height:32px}
+.workbench #streams button,.workbench .shot{height:clamp(70px,9vw,145px)}
+.workbench .shot img{max-height:100%;max-width:100%}
+.workbench figcaption{padding:4px 6px;gap:5px}
+.workbench figcaption button{min-height:26px;padding:0 5px}
+.workbench .coords{gap:7px;margin-top:6px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.workbench .coords output{font-size:12px}
+#info{grid-column:1/-1}
+#arms{grid-template-columns:repeat(2,minmax(0,1fr))}
+#arms .fields{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#arms input{padding:5px 2px;font-size:12px}
+#arms .line{flex-wrap:wrap}
+#arms .line button{padding:0 7px;font-size:12px}
+.jog-panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.workbench select{background:#1a2028;color:inherit;border:1px solid #435361;border-radius:6px;padding:5px 7px;font:inherit}
+.workbench #controls{grid-template-columns:repeat(3,minmax(0,1fr))}
+.workbench #controls article:first-child{grid-column:auto}
+.workbench footer{gap:6px;margin-top:8px;padding:6px 8px}
+.workbench footer code{overflow-wrap:anywhere}
+@media(max-width:900px){.workbench{grid-template-columns:1fr;gap:6px}.workbench #streams button,.workbench .shot{height:clamp(85px,20vw,155px)}}
+@media(max-width:450px){#arms{grid-template-columns:1fr}.workbench #controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#targetUnits{margin:0 0 6px}

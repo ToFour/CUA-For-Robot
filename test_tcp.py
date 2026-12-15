@@ -4,7 +4,7 @@ import math
 import unittest
 import uuid
 import zipfile
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 try:
     from tcp import Console, auxiliary_message, project, segment
@@ -41,6 +41,33 @@ class TestTCP(unittest.IsolatedAsyncioTestCase):
             auxiliary_message({"action": "release", "seq": 8}),
             {"action": "release", "seq": 8},
         )
+
+    async def test_jog_uses_fresh_work_tcp_and_preserves_orientation(self):
+        console = Console(CFG, True)
+        console.observe = AsyncMock(
+            return_value=({}, [], {"data": {"joint_positions": {"joint": 1}}})
+        )
+        pose = {"position_m": [0.2, 0.3, 0.4], "orientation": [0, 1, 0, 0]}
+        console.links["left"] = Mock()
+        console.links["left"].pose.return_value = pose
+        body = {"id": str(uuid.uuid4()), "side": "left", "axis": "Z", "step_mm": -5}
+        console.execute = AsyncMock(
+            return_value={"request_id": body["id"], "state": "running"}
+        )
+        await console.motion("jog", body)
+        console.observe.assert_awaited_once_with()
+        console.links["left"].pose.assert_called_once_with({"joint": 1})
+        name, args = console.execute.await_args.args
+        self.assertEqual(name, "action_submit")
+        (command,) = args["segment"]["commands"]
+        self.assertEqual(command["position_m"], [0.2, 0.3, 0.395])
+        self.assertEqual(command["orientation_xyzw"], pose["orientation"])
+        self.assertEqual(command["tcp_id"], "left_work_tcp")
+        self.assertEqual(command["mode"], "cartesian_movep")
+        self.assertEqual(command["frame_id"], "base_link")
+        with self.assertRaises(ValueError):
+            await console.motion("jog", body)
+        console.execute.assert_awaited_once()
 
     def test_same_work_frame(self):
         for side in ("left", "right"):
