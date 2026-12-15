@@ -31,3 +31,12 @@ header{position:sticky;top:0;z-index:3}
 .bar{height:56px}
 .line{margin:12px 0 8px}
 @media(max-width:720px){#streams button{height:25vw}#streams span{left:2px;top:2px;padding:2px}#streams{gap:4px}#save,#capture{padding:0 6px;font-size:12px}}
+#controls{grid-template-columns:1fr 1.7fr 1.7fr 1.1fr 1fr;gap:10px}
+#controls article{padding:10px;gap:7px}
+#controls h3{font-size:14px;flex-wrap:wrap}
+#controls button{min-height:38px}
+#controls button.active{background:var(--green);color:#102922}
+#auxState{font:13px monospace}
+#release{padding:0 12px;color:#ffcdbe;border-color:#a95a49}
+@media(max-width:950px){#controls{grid-template-columns:repeat(3,1fr)}#controls article:first-child,#controls article:last-child{order:1}#controls article:first-child{grid-column:span 2}#controls article:first-child .wide{grid-column:auto}}
+@media(max-width:680px){#controls{grid-template-columns:repeat(2,1fr)}#controls article:first-child{grid-column:auto}#controls article:first-child .wide{grid-column:1/-1}#controls article:nth-child(4){grid-column:span 2}#controls article:nth-child(4) .wide{grid-column:auto}.bar{gap:5px}.actions{flex-wrap:wrap}.line{flex-wrap:wrap}}

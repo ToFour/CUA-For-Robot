@@ -94,6 +94,8 @@ async function capture(){
     $("resume").hidden=!view.paused;
     if(view.active && !active){active=view.active;localStorage.setItem("target",active);query("status")}
     $("mode").textContent=view.live?"实机控制":"只读";
+    if(view.live&&!aux)connectDrive();
+    if(!view.live)$("auxState").textContent="只读";
     $("stamp").textContent="关节快照 "+view.stamp;
     for(const key in names){
       const src=view.images[key];
@@ -146,7 +148,7 @@ $("resume").onclick=async()=>{
   catch(e){$("result").textContent=e.message}
 };
 $("capture").onclick=capture;
-capture();if(active)query("status");
+
 
 $("save").onclick=async()=>{
   const token=view.token;
@@ -203,6 +205,7 @@ function connectPreview(){
     reset();
     const bytes=new DataView(data).getUint32(0);
     const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,bytes)));
+    telemetry(meta.state);
     let offset=4+bytes;
     const frames={};
     for(const [key,src] of Object.entries(meta.images)){
@@ -232,10 +235,89 @@ function connectPreview(){
     socket.send(JSON.stringify({seq:meta.seq,zoom:liveZoom}));
   };
   socket.onclose=()=>{
+    telemetry(null);
     clearTimeout(watchdog);
     for(const key in names)paintLive(key,null);
     $("feed").textContent="预览断开 · 正在重连";
     setTimeout(connectPreview,1500);
   };
 }
+
+
+const pads={
+  left_gripper:["左夹爪",["open","张爪"],["close","合爪"]],
+  head:["头部",["up","↑ 抬头"],["left","↶ 左转"],["right","右转 ↷"],["down","↓ 低头"]],
+  base:["底盘",["forward","↑ 前进"],["left","↶ 左转"],["right","右转 ↷"],["back","↓ 后退"]],
+  lift:["升降",["up","↑ 上升"],["down","↓ 下降"]],
+  right_gripper:["右夹爪",["open","张爪"],["close","合爪"]]
+};
+let aux, tick=0, seq=0;
+const pending=new Map();
+for(const [part,[label,...options]] of Object.entries(pads)){
+  const card=document.createElement("article");
+  card.innerHTML='<h3>'+label+'<span id="feedback-'+part+'"></span></h3><div class="pad"></div>';
+  for(const [op,text] of options){
+    const button=document.createElement("button");
+    button.type="button";
+    button.disabled=true;
+    button.textContent=text;
+    button.dataset.part=part;
+    button.dataset.op=op;
+    const name=label+" "+text.replace(/[↑↓↶↷]/g,"").trim();
+    button.setAttribute("aria-label",name);
+    if(options.length===2)button.className="wide";
+    button.onclick=()=>drive("move",part,op,name);
+    card.lastChild.append(button);
+  }
+  $("controls").append(card);
+}
+const keys=document.querySelectorAll("#controls button");
+function drive(action,part,op,name){
+  if(!tick||aux.readyState!==1)return;
+  if(action==="move"&&aux.bufferedAmount){
+    $("auxState").textContent="通道忙，本次未发送";
+    return;
+  }
+  pending.set(++seq,{name,start:performance.now()});
+  aux.send(JSON.stringify({action,part,op,seq,tick}));
+}
+function releaseDrive(){drive("release",null,null,"释放本页连续控制")}
+$("release").onclick=releaseDrive;
+window.addEventListener("pagehide",releaseDrive);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)releaseDrive()});
+function connectDrive(){
+  aux=new WebSocket("ws://"+location.host+"/aux");
+  aux.onmessage=({data})=>{
+    const msg=JSON.parse(data);
+    if(msg.tick){
+      if(!tick){
+        $("auxState").textContent="控制已连接";
+        $("release").disabled=false;
+        keys.forEach(b=>b.disabled=false);
+      }
+      tick=msg.tick;
+      keys.forEach(b=>b.classList.toggle("active",b.dataset.part===msg.active?.[0]&&b.dataset.op===msg.active?.[1]));
+      return;
+    }
+    const info=pending.get(msg.seq);
+    pending.delete(msg.seq);
+    if(info)$("auxState").textContent=info.name+" · "+(msg.error||"已处理 "+Math.round(performance.now()-info.start)+" ms");
+  };
+  aux.onclose=()=>{
+    pending.clear();tick=0;
+    keys.forEach(b=>{b.disabled=true;b.classList.remove("active")});
+    $("release").disabled=true;
+    $("auxState").textContent="连续控制未连接 · 重连中";
+    setTimeout(connectDrive,1500);
+  };
+}
+function telemetry(state){
+  const angles=state?.head?.positions_rad;
+  $("feedback-head").textContent=angles?angles.map(a=>(a*180/Math.PI).toFixed(1)+"°").join(" / "):"";
+  const h=state?.lift?.height_m;
+  $("feedback-lift").textContent=Number.isFinite(h)?Math.round(h*1000)+" mm":"";
+}
+
+capture();
+if(active)query("status");
 connectPreview();

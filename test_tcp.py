@@ -7,7 +7,7 @@ import zipfile
 from unittest.mock import AsyncMock
 
 try:
-    from tcp import Console, project, segment
+    from tcp import Console, auxiliary_message, project, segment
 except ModuleNotFoundError as exc:
     if exc.name != "mcp":
         raise
@@ -26,6 +26,22 @@ def target(side):
 
 
 class TestTCP(unittest.IsolatedAsyncioTestCase):
+    def test_auxiliary_excludes_arm_jogs_and_preserves_tick(self):
+        msg = {"action": "move", "seq": 7, "tick": 19, "part": "base", "op": "forward"}
+        self.assertEqual(auxiliary_message(msg), msg)
+        for changes in (
+            {"part": "left_arm", "op": "x+"},
+            {"op": "up"},
+            {"action": "stop"},
+            {"tick": None},
+        ):
+            with self.assertRaises(ValueError):
+                auxiliary_message(dict(msg, **changes))
+        self.assertEqual(
+            auxiliary_message({"action": "release", "seq": 8}),
+            {"action": "release", "seq": 8},
+        )
+
     def test_same_work_frame(self):
         for side in ("left", "right"):
             body = target(side)

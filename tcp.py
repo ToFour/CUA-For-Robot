@@ -1,4 +1,4 @@
-"""Absolute work TCP console. Only explicit submit/stop/resume requests change motion."""
+"""Work TCP console with a separate channel for non-arm controls."""
 
 import argparse
 import asyncio
@@ -260,6 +260,52 @@ class Console:
             }
 
 
+AUX_OPS = {
+    "head": ("up", "down", "left", "right"),
+    "base": ("forward", "back", "left", "right"),
+    "lift": ("up", "down"),
+    "left_gripper": ("open", "close"),
+    "right_gripper": ("open", "close"),
+}
+
+
+def auxiliary_message(msg):
+    if not isinstance(msg, dict) or type(msg.get("seq")) is not int:
+        raise ValueError("指令序号无效")
+    if msg.get("action") == "release":
+        return {"action": "release", "seq": msg["seq"]}
+    part = msg.get("part")
+    if (
+        msg.get("action") != "move"
+        or not isinstance(part, str)
+        or msg.get("op") not in AUX_OPS.get(part, ())
+        or type(msg.get("tick")) is not int
+    ):
+        raise ValueError("此通道仅支持头部、底盘、升降和夹爪")
+    return {key: msg[key] for key in ("action", "seq", "tick", "part", "op")}
+
+
+async def relay_auxiliary(ws, source):
+    # Preserve the original ticks, expiry, ownership and acknowledgements.
+    async def commands():
+        async for msg in ws.iter_json():
+            await source.send(json.dumps(auxiliary_message(msg)))
+
+    async def feedback():
+        async for reply in source:
+            await ws.send_text(reply)
+
+    tasks = [asyncio.create_task(job()) for job in (commands, feedback)]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def application(console, port):
     app = Starlette()
 
@@ -309,6 +355,10 @@ def application(console, port):
         ):
             await ws.close()
             return
+        auxiliary = ws.url.path == "/aux"
+        if auxiliary and not console.live:
+            await ws.close()
+            return
         await ws.accept()
         upstream = f"127.0.0.1:{int(console.cfg.get('preview_port', 18091))}"
         try:
@@ -323,12 +373,19 @@ def application(console, port):
                     size = int.from_bytes(packet[:4])
                     meta = json.loads(packet[4 : 4 + size])
                     if meta.get("demo") is not False:
+                        await ws.close(code=1008)
+                        return
+                    if auxiliary:
+                        if meta.get("enabled") is not True:
+                            await ws.close(code=1008)
+                            return
                         break
                     await ws.send_bytes(packet)
                     async with asyncio.timeout(4):
                         ack = await ws.receive_json()
                     if not isinstance(ack, dict) or ack.get("seq") != meta["seq"]:
-                        break
+                        await ws.close(code=1008)
+                        return
                     zoom = ack.get("zoom")
                     await source.send(
                         json.dumps(
@@ -338,6 +395,18 @@ def application(console, port):
                             }
                         )
                     )
+                else:
+                    await ws.close()
+                    return
+            if auxiliary:
+                async with websockets.connect(
+                    f"ws://{upstream}/control",
+                    origin="http://" + upstream,
+                    proxy=None,
+                    open_timeout=3,
+                    close_timeout=1,
+                ) as control:
+                    await relay_auxiliary(ws, control)
         except WebSocketDisconnect:
             return
         except (OSError, TimeoutError, websockets.WebSocketException, ValueError):
@@ -345,6 +414,7 @@ def application(console, port):
         await ws.close()
 
     app.router.add_websocket_route("/preview", stream)
+    app.router.add_websocket_route("/aux", stream)
     for name in ("", "tcp.js", "tcp.css", "remote.css"):
         app.router.add_route("/" + name, handle, methods=["GET"])
     for name in ("capture", "archive", "locate", "submit", "status", "stop", "resume"):
