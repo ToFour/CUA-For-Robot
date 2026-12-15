@@ -1,6 +1,9 @@
+import io
+import json
 import math
 import unittest
 import uuid
+import zipfile
 from unittest.mock import AsyncMock
 
 try:
@@ -70,6 +73,21 @@ class TestTCP(unittest.IsolatedAsyncioTestCase):
             ["action_submit", "action_status", "action_stop", "action_status"],
         )
         self.assertEqual(calls[2][1], {"action_id": "original"})
+
+    def test_download_uses_selected_snapshot(self):
+        console = Console(CFG, False)
+        for token, data in [("first", "YQ=="), ("second", "Yg==")]:
+            images = {"head": {"url": "data:image/jpeg;base64," + data, "stamp": token}}
+            poses = {"left": {"stamp": token}, "right": None}
+            console.captures[token] = ("ref", poses, images, token)
+        with zipfile.ZipFile(io.BytesIO(console.archive("first"))) as bundle:
+            self.assertEqual(bundle.read("head.jpg"), b"a")
+            meta = json.loads(bundle.read("snapshot.json"))
+            self.assertEqual(meta["images"]["head"], "first")
+            self.assertEqual(meta["tcp"]["left_work_tcp"]["stamp"], "first")
+            self.assertEqual(meta["frame"], "base_link")
+        with self.assertRaises(ValueError):
+            console.archive("missing")
 
     async def test_read_only(self):
         console = Console(CFG, False)

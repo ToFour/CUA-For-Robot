@@ -43,6 +43,11 @@ Browser teleoperation for computer-use agents and Onero H1. Three fisheye previe
 
 ## Agentloop 工作 TCP 控制台
 
+上排显示左腕、头部、右腕实时画面，点击可放大。下排保留取点快照，点击「重新采集」才会替换。点击「下载快照 ZIP」保存当前快照原图和 snapshot.json（各路源时间、关节时间、双臂工作 TCP 位姿）。服务器只缓存最近 8 次采集，实时预览不占用快照缓存。
+
+实时预览复用同一机器人工作站的 `/remote/preview`，默认端口 18091，可在 tcp.local.json 设置 `preview_port`。没有预览服务时，先加载该机器人 ROS 环境，在独立终端运行 `uv run --locked --extra agent server.py --ros --port 18091`（只读）。仅需转发下方 TCP 工作台端口。预览断开时快照仍可独立使用。
+
+
 ```sh
 uv run --locked --extra agent python -m unittest
 uv run --locked --extra agent tcp.py --config tcp.local.json --port 8092

@@ -2,18 +2,23 @@
 
 import argparse
 import asyncio
+import base64
+import io
 import json
 import logging
 import math
 import uuid
+import zipfile
 from collections import OrderedDict
 from pathlib import Path
 
 import uvicorn
+import websockets
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.websockets import WebSocketDisconnect
 
 from kinematics import Arm, compose, inverse, rotate
 
@@ -128,7 +133,12 @@ class Console:
                     "stamp": meta["captured_at"],
                 }
         token = uuid.uuid4().hex
-        self.captures[token] = (obs["observation_ref"], poses, set(sources))
+        self.captures[token] = (
+            obs["observation_ref"],
+            poses,
+            sources,
+            sample["captured_at"],
+        )
         if len(self.captures) > 8:
             self.captures.popitem(last=False)
         return {
@@ -143,16 +153,35 @@ class Console:
             "paused": self.paused,
         }
 
+    def archive(self, token):
+        if token not in self.captures:
+            raise ValueError("快照已过期，请重新采集")
+        _, poses, images, stamp = self.captures[token]
+        meta = {
+            "frame": "base_link",
+            "joint_stamp": stamp,
+            "images": {key: image["stamp"] for key, image in images.items()},
+            "tcp": {side + "_work_tcp": poses[side] for side in SIDES},
+        }
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as bundle:
+            for key, image in images.items():
+                mime, payload = image["url"].split(",", 1)
+                ext = "png" if "image/png" in mime else "jpg"
+                bundle.writestr(key + "." + ext, base64.b64decode(payload))
+            bundle.writestr("snapshot.json", json.dumps(meta, indent=2))
+        return out.getvalue()
+
     async def locate(self, body):
         frame = self.captures.get(body["token"])
         if not frame:
             raise ValueError("快照已过期，请重新采集")
-        ref, poses, sources = frame
+        ref, poses, sources, _ = frame
         source = body["source"]
         if source not in sources or not poses[source] or not poses["left_root"]:
             raise ValueError("该帧缺少相机或关节信息")
         px = body["pixel"]
-        if len(px) != 2 or not all(type(x) == int and x >= 0 for x in px):
+        if len(px) != 2 or not all(type(x) is int and x >= 0 for x in px):
             raise ValueError("像素坐标无效")
         geo = self.cfg["geometry"]
         estimate, _ = await tool(
@@ -240,7 +269,7 @@ def application(console, port):
             return Response(status_code=403)
         headers = {
             "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'self'; img-src data:; frame-ancestors 'none'; object-src 'none'",
+            "Content-Security-Policy": f"default-src 'self'; img-src data: blob:; connect-src 'self' ws://{host}; frame-ancestors 'none'; object-src 'none'",
         }
         name = request.url.path[1:]
         if request.method == "GET":
@@ -256,6 +285,9 @@ def application(console, port):
             body = await request.json()
             if name == "capture":
                 result = await console.capture()
+            elif name == "archive":
+                archive = await asyncio.to_thread(console.archive, body["token"])
+                return Response(archive, media_type="application/zip", headers=headers)
             elif name == "locate":
                 result = await console.locate(body)
             else:
@@ -269,10 +301,54 @@ def application(console, port):
                 {"message": "服务响应未知，请查询原请求，勿重复提交"}, status_code=502
             )
 
+    async def stream(ws):
+        host = ws.headers.get("host")
+        if (
+            host not in {f"127.0.0.1:{port}", f"localhost:{port}"}
+            or ws.headers.get("origin") != "http://" + host
+        ):
+            await ws.close()
+            return
+        await ws.accept()
+        upstream = f"127.0.0.1:{int(console.cfg.get('preview_port', 18091))}"
+        try:
+            async with websockets.connect(
+                f"ws://{upstream}/remote/preview",
+                origin="http://" + upstream,
+                proxy=None,
+                open_timeout=3,
+                close_timeout=1,
+            ) as source:
+                async for packet in source:
+                    size = int.from_bytes(packet[:4])
+                    meta = json.loads(packet[4 : 4 + size])
+                    if meta.get("demo") is not False:
+                        break
+                    await ws.send_bytes(packet)
+                    async with asyncio.timeout(4):
+                        ack = await ws.receive_json()
+                    if not isinstance(ack, dict) or ack.get("seq") != meta["seq"]:
+                        break
+                    zoom = ack.get("zoom")
+                    await source.send(
+                        json.dumps(
+                            {
+                                "seq": meta["seq"],
+                                "zoom": zoom if zoom in CAMERAS else None,
+                            }
+                        )
+                    )
+        except WebSocketDisconnect:
+            return
+        except (OSError, TimeoutError, websockets.WebSocketException, ValueError):
+            pass
+        await ws.close()
+
+    app.router.add_websocket_route("/preview", stream)
     for name in ("", "tcp.js", "tcp.css", "remote.css"):
-        app.add_route("/" + name, handle, methods=["GET"])
-    for name in ("capture", "locate", "submit", "status", "stop", "resume"):
-        app.add_route("/" + name, handle, methods=["POST"])
+        app.router.add_route("/" + name, handle, methods=["GET"])
+    for name in ("capture", "archive", "locate", "submit", "status", "stop", "resume"):
+        app.router.add_route("/" + name, handle, methods=["POST"])
     return app
 
 

@@ -7,6 +7,7 @@ const fmt=values=>values.map(x=>x.toFixed(4)).join("  ");
 let view, pick=0, active=localStorage.getItem("target"), timer, revision=0;
 async function api(name,body={}){
   const response=await fetch("/"+name,{method:"POST",headers:{"X-CUA":"1","Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(name==="archive"&&response.ok)return response.blob();
   const data=await response.json();
   if(!response.ok) throw Object.assign(Error(data.message),{rejected:response.status===400});
   return data;
@@ -15,7 +16,7 @@ for(const [key,label] of Object.entries(names)){
   const fig=document.createElement("figure");
   fig.innerHTML='<figcaption>'+label+'<span id="stamp-'+key+'"></span><button class="zoomBtn" aria-label="放大'+label+'">放大</button></figcaption><div class="shot" id="'+key+'">采集中</div>';
   fig.querySelector("button").onclick=()=>{
-    if(!view?.images[key])return;
+    if($("capture").disabled||!view?.images[key])return;
     show(key,$("zoom")); document.querySelector("dialog").showModal();
   };
   $("cameras").append(fig);
@@ -34,6 +35,7 @@ function clearPoint(){
   for(const id of ["pixel","base","root"]) $(id).textContent="—";
 }
 async function locate(source,img,e){
+  if($("capture").disabled)return;
   const r=img.getBoundingClientRect();
   const scale=Math.min(r.width/img.naturalWidth,r.height/img.naturalHeight);
   const x=(e.clientX-r.left-r.width/2)/scale+img.naturalWidth/2;
@@ -88,6 +90,7 @@ async function capture(){
   clearPoint();$("info").textContent="采集中…";
   try{
     view=await api("capture");
+    clearPoint();$("save").disabled=!Object.keys(view.images).length;
     $("resume").hidden=!view.paused;
     if(view.active && !active){active=view.active;localStorage.setItem("target",active);query("status")}
     $("mode").textContent=view.live?"实机控制":"只读";
@@ -144,3 +147,95 @@ $("resume").onclick=async()=>{
 };
 $("capture").onclick=capture;
 capture();if(active)query("status");
+
+$("save").onclick=async()=>{
+  const token=view.token;
+  try{
+    const blob=await api("archive",{token});
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(blob);
+    link.download="h1-"+token+".zip";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  }catch(err){$("info").textContent=err.message}
+};
+
+const dialog=document.querySelector("dialog");
+let liveZoom=null;
+for(const [key,label] of Object.entries(names)){
+  const button=document.createElement("button");
+  button.id="stream-"+key;
+  button.setAttribute("aria-label","放大"+label+"实时画面");
+  button.disabled=true;
+  button.innerHTML="<img alt=''><span>"+label+"</span>";
+  button.onclick=()=>{
+    liveZoom=key;
+    $("zoom").classList.add("live");
+    $("zoom").replaceChildren(button.firstChild.cloneNode());
+    dialog.showModal();
+  };
+  $("streams").append(button);
+}
+dialog.addEventListener("close",()=>{
+  liveZoom=null;
+  $("zoom").classList.remove("live");
+  $("zoom").replaceChildren();
+});
+function paintLive(key,img){
+  const button=$("stream-"+key);
+  const old=button.firstChild;
+  if(old.src)URL.revokeObjectURL(old.src);
+  button.disabled=!img;
+  button.lastChild.textContent=names[key]+(img?" · LIVE":" · 无信号");
+  old.replaceWith(img||new Image());
+  if(liveZoom===key)$("zoom").replaceChildren(img?img.cloneNode():"实时画面中断");
+}
+function connectPreview(){
+  const socket=new WebSocket("ws://"+location.host+"/preview");
+  socket.binaryType="arraybuffer";
+  let count=0,start=performance.now(),watchdog;
+  const reset=()=>{
+    clearTimeout(watchdog);
+    watchdog=setTimeout(()=>socket.close(),2500);
+  };
+  reset();
+  socket.onmessage=async({data})=>{
+    reset();
+    const bytes=new DataView(data).getUint32(0);
+    const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,bytes)));
+    let offset=4+bytes;
+    const frames={};
+    for(const [key,src] of Object.entries(meta.images)){
+      const buffer=new Uint8Array(data,offset,src.length);
+      offset+=src.length;
+      if(!Object.hasOwn(names,key))continue;
+      const img=new Image();
+      img.alt=names[key]+"实时画面 "+src.captured_at;
+      img.src=URL.createObjectURL(new Blob([buffer],{type:"image/jpeg"}));
+      frames[key]=img;
+    }
+    await Promise.all(Object.entries(frames).map(async([key,img])=>{
+      try{await img.decode()}catch{URL.revokeObjectURL(img.src);delete frames[key]}
+    }));
+    if(socket.readyState!==1){
+      for(const img of Object.values(frames))URL.revokeObjectURL(img.src);
+      return;
+    }
+    for(const key in names)paintLive(key,frames[key]);
+    const elapsed=performance.now()-start;
+    count++;
+    if(elapsed>=1000){
+      const n=Object.keys(frames).length;
+      $("feed").textContent=n+" / 3 路"+(n?" · "+(count*1000/elapsed).toFixed(1)+" fps":" · 等待相机");
+      count=0;start=performance.now();
+    }
+    socket.send(JSON.stringify({seq:meta.seq,zoom:liveZoom}));
+  };
+  socket.onclose=()=>{
+    clearTimeout(watchdog);
+    for(const key in names)paintLive(key,null);
+    $("feed").textContent="预览断开 · 正在重连";
+    setTimeout(connectPreview,1500);
+  };
+}
+connectPreview();
